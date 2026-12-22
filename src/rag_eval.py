@@ -91,7 +91,7 @@ Each fixed hit requires a nonempty character intersection with the correct secti
 * Q2 uses bank and money for what P02 calls an original payment method. Money also occurs in P05.
 * Q3 describes a forgotten raita instead of a missing item.
 * Q5 uses debited and did not go through for deducted and unconfirmed. UPI is prominent in P02.
-* Q6 uses pay and rupee for paid and INR. Cash is filtered as a stop word and order is common.
+* Q6 uses pay and rupee for paid and INR. Cash matches P06 but singular order misses orders, leaving a one-word tie with P01.
 * Q8 uses coupons for promo codes. The keyword tie favours the first section.
 * Q10 is retrieved correctly but freezes and freezing illustrate why a literal match can be fragile.
 * Q11 fails with fixed spans. The cash and delivery wording of F08 competes with the membership benefit split across F13 and F14.
