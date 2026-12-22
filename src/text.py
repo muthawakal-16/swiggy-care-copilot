@@ -33,3 +33,44 @@ def tfidf_manual(corpus, doc_index, term):
         return 0.0
     df = sum(term in doc for doc in docs)
     return tokens.count(term) / len(tokens) * math.log(len(docs) / df)
+
+def network(classes):
+    from torch import nn
+    return nn.Sequential(nn.Linear(384, 96), nn.ReLU(), nn.Dropout(.25), nn.Linear(96, classes))
+
+
+@lru_cache(maxsize=1)
+def _router():
+    choice = (MODELS / "ticket_router.txt").read_text().strip()
+    if choice == "TF-IDF":
+        return choice, joblib.load(MODELS / "ticket_tfidf_v1.pkl"), None
+    if choice != "MiniLM MLP":
+        raise ValueError("Unrecognized routing artifact")
+    import torch
+    state = torch.load(MODELS / "ticket_mlp_v1.pt", weights_only=True, map_location="cpu")
+    model = network(len(state["labels"]))
+    model.load_state_dict(state["weights"])
+    return choice, model.eval(), state["labels"]
+
+
+def classify_ticket(text):
+    """Return the selected queue and the winning model's probability."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("A ticket is required")
+    kind, model, labels = _router()
+    if kind == "TF-IDF":
+        probs = model.predict_proba([text])[0]
+        labels = model.classes_
+    else:
+        import torch
+        from src.embeddings import embed_one
+        with torch.inference_mode():
+            vector = embed_one(" ".join(clean_text(text)))
+            probs = model(torch.from_numpy(vector)).softmax(0).numpy()
+    i = int(probs.argmax())
+    return str(labels[i]), float(probs[i])
+
+
+if __name__ == "__main__":
+    from src.text_train import main
+    main()

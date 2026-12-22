@@ -98,10 +98,93 @@ def split(d):
     return train_test_split(np.arange(len(d)), stratify=d.category, test_size=.2, random_state=SEED)
 
 
-if __name__ == "__main__":
-    data = read_tickets()
-    train, test = split(data)
-    pred = fit_tfidf(data, train, test)
-    report(DOCS / "text_report.md", exploration(data) +
-           evaluation("TF-IDF + logistic regression", data.category.iloc[test], pred,
-                      sorted(data.category.unique()))[1])
+
+def fit_mlp(d, train, test, labels):
+    from src.text import network
+    torch.manual_seed(SEED)
+    torch.use_deterministic_algorithms(True)
+    raw = [" ".join(clean_text(t)) for t in d.ticket_text]
+    vectors = embed(raw)
+    assert vectors.shape == (len(d), 384)
+    x = torch.from_numpy(vectors)
+    y = torch.tensor([labels.index(c) for c in d.category], dtype=torch.long)
+    model = network(len(labels))
+    criterion = nn.CrossEntropyLoss()
+    optimizer = torch.optim.AdamW(model.parameters(), lr=.005, weight_decay=.01)
+    loss_log = []
+    model.train()
+    for epoch in range(1, 101):
+        optimizer.zero_grad()
+        logits = model(x[train])
+        loss = criterion(logits, y[train])
+        loss.backward()
+        optimizer.step()
+        if epoch % 10 == 0:
+            loss_log.append([epoch, loss.item()])
+    model.eval()
+    with torch.inference_mode():
+        pred = np.array(labels)[model(x).argmax(dim=1).numpy()]
+    torch.save({"weights": model.state_dict(), "labels": labels}, MODELS / "ticket_mlp_v1.pt")
+    train_f1 = f1_score(d.category.iloc[train], pred[train], average="macro")
+    test_f1 = f1_score(d.category.iloc[test], pred[test], average="macro")
+    return pred[test], f"""
+## Neural training
+
+Frozen all-MiniLM-L6-v2 encodes lowercased alphabetic tokens without stemming or stop-word removal. The matrix is {vectors.shape}. Full-batch training uses 384 → 96 → ReLU → dropout 0.25 → 6 raw logits, integer class indices, cross-entropy and AdamW (learning rate 0.005, weight decay 0.01). Dropout discourages reliance on any single hidden unit and weight decay constrains growing weights on repeated templates. Seed 42, CPU, 100 epochs.
+
+{table(pd.DataFrame(loss_log, columns=['epoch','training loss']), digits=7)}
+
+Loss moves from {loss_log[0][1]:.6f} at epoch 10 to {loss_log[-1][1]:.6f} at epoch 100 as the model fits the training templates. Evaluation with dropout disabled and no gradients gives training macro-F1 {train_f1:.5f} and test macro-F1 {test_f1:.5f}, a gap of {train_f1-test_f1:.5f} compatible with some overfitting despite regularisation. Similar templates on both sides may hide much worse performance on unfamiliar language.
+"""
+
+
+def error_table(d, test, predictions, winner):
+    rows, seen = [], set()
+    for key in [winner] + [k for k in predictions if k != winner]:
+        for index, guess in zip(test, predictions[key]):
+            ticket = d.iloc[index]
+            text = ticket.ticket_text
+            if ticket.category == guess or index in seen or "http" in text.lower():
+                continue
+            seen.add(index)
+            parts = text.lower().split(", also ", 1)
+            if len(parts) > 1:
+                reason = f'The extra clause “{parts[1].split(",")[0]}” competes with the first complaint.'
+            else:
+                reason = f'Shared terms such as “{preprocess(text).split()[0]}” can blur the queue boundary.'
+            rows.append([key, ticket.ticket_id, text, ticket.category, guess, reason])
+            if len(rows) >= 5:
+                break
+        if len(rows) >= 5:
+            break
+    assert len(rows) >= 5
+    return table(pd.DataFrame(rows, columns=["model","ID","ticket","true","predicted","likely cause"]))
+
+
+def main():
+    d = read_tickets()
+    labels = sorted(d.category.unique().tolist())
+    train, test = split(d)
+    truth = d.category.iloc[test]
+    lr = fit_tfidf(d, train, test)
+    mlp, log = fit_mlp(d, train, test, labels)
+    predictions = {"TF-IDF": lr, "MiniLM MLP": mlp}
+    scores, details = {}, {}
+    for name, pred in predictions.items():
+        scores[name], details[name] = evaluation(name, truth, pred, labels)
+    assert scores["TF-IDF"]["macro avg"] >= .85
+    winner = max(scores, key=lambda k: scores[k]["macro avg"])
+    (MODELS / "ticket_router.txt").write_text(winner + "\n")
+    results = f"""
+## Routing choice
+
+{table(pd.DataFrame(scores).rename_axis('F1'), index=True)}
+
+Select **{winner}** by higher macro-F1, giving equal weight to each queue. This choice uses the held-out results as the brief specifies, so its evaluation is optimistic and should be repeated on independent traffic. Confidence is a model probability and has not been calibrated.
+
+## Distinct test mistakes, starting with the selected route
+
+{error_table(d, test, predictions, winner)}
+"""
+    report(DOCS / "text_report.md", exploration(d) + details["TF-IDF"] + log +
+           details["MiniLM MLP"] + results)
