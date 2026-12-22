@@ -1,5 +1,6 @@
 """Paths, reporting and reproducibility conventions shared by the six parts."""
 from pathlib import Path
+from numbers import Real, Integral
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data/raw"
@@ -12,7 +13,12 @@ for directory in (OUT, DOCS, MODELS):
 
 
 def table(df, *, index=False, digits=5):
-    return df.to_markdown(index=index, floatfmt=f".{digits}f")
+    def display(v):
+        if isinstance(v, Real) and not isinstance(v, Integral):
+            return f"{v:.{digits}f}"
+        return str(v).replace("|", "&#124;").replace("\n", " ")
+    frame = df.reset_index() if index else df
+    return frame.map(display).to_markdown(index=False, disable_numparse=True)
 
 
 def report(path, content):

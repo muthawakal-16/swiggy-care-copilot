@@ -116,8 +116,3 @@ A gap above 0.05 is a diagnostic heuristic. For the tuned rows, the same folds s
 """
 
 
-if __name__ == "__main__":
-    x, test, y, truth = split_orders()
-    models, scores = fit_baselines(x, y)
-    report(DOCS / "modelling_report.md", (OUT / "segments.md").read_text() +
-           split_text(y, truth) + comparisons(models, scores, x, test, y, truth))
