@@ -74,3 +74,20 @@ def keywords(query, k=3):
     terms = words(query)
     scored = [{"id": c["id"], "score": len(terms & words(c["text"]))} for c in load_store()]
     return sorted(scored, key=lambda r: -r["score"])[:k]
+
+# Between the highest out-of-domain score and the lowest in-domain score.
+MIN_SCORE = 0.20
+
+
+def answer(query):
+    from src.llm import build_prompt, mock_llm
+    chunks = retrieve(query)
+    if not chunks or chunks[0]["score"] < MIN_SCORE:
+        chunks = []
+    return mock_llm(build_prompt(query, chunks, []))
+
+
+if __name__ == "__main__":
+    from src.rag_eval import evaluate
+    build_stores()
+    evaluate()
