@@ -231,3 +231,43 @@ Risk share measures demographic parity. Equalized odds concerns recall and false
 
 These gaps are indicative only. Tier-2 has only {rows[1][2]} positives and a single additional correct alert changes recall by {100/rows[1][2]:.2f} points. Collect a larger later Tier-2 sample and evaluate group-balanced training weights under a shared threshold using validation data. Retain human review while investigating.
 """
+
+def save_versions(models, base, champ, test, truth):
+    rows = []
+    for version, name in [("v1", base), ("v2", champ)]:
+        model = models[name]
+        file = f"model_{version}.pkl"
+        joblib.dump(model, MODELS / file, compress=3)
+        stats = evaluate(model, test, truth)
+        if name == "Logistic":
+            params = "StandardScaler, C=1, L2, liblinear"
+        else:
+            fields = ("n_estimators", "max_depth", "min_samples_leaf", "min_child_weight",
+                      "learning_rate", "subsample", "oob_score")
+            params = ", ".join(f"{k}={v}" for k, v in model.get_params().items() if k in fields)
+        rows.append([file, "data/processed/orders_model.csv", name, params,
+                     stats["test AUC"], stats["F1"], date.today().isoformat()])
+    cols = ["file", "training source", "estimator", "key settings", "test ROC AUC", "F1 at 0.5", "date"]
+    report(MODELS / "model_registry.md", "# Risk model registry\n\n" +
+           table(pd.DataFrame(rows, columns=cols)) +
+           "\n\nBoth use the 80% training rows and seed 42. See the operating point in docs/modelling_report.md.")
+
+
+def main():
+    x, test, y, truth = split_orders()
+    models, scores, baseline, champion, tuning = select(x, y)
+    prob = models[champion].predict_proba(test)[:, 1]
+    threshold, costs = threshold_report(truth, prob)
+    sections = [(OUT / "segments.md").read_text(), split_text(y, truth),
+                comparisons(models, scores, x, test, y, truth), tuning, costs,
+                interpretation(models, x, y, test, truth), fairness(test, truth, prob, threshold)]
+    report(DOCS / "modelling_report.md", "\n".join(sections))
+    save_versions(models, baseline, champion, test, truth)
+    from src.predict import RISK_THRESHOLD
+    if threshold != RISK_THRESHOLD:
+        raise RuntimeError(f"Review the cost table and update RISK_THRESHOLD to {threshold}")
+
+
+if __name__ == "__main__":
+    with threadpool_limits(limits=1):
+        main()
