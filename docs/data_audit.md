@@ -49,3 +49,19 @@ The ticket file has 900 rows.
 | orders_last_90d      | 4080.00000 |  10.91299 |   5.77506 |   1.00000 |   5.00000 |  13.00000 |  15.00000 |   22.00000 |
 | avg_order_value_inr  | 4080.00000 | 370.72034 | 184.17425 | 156.00000 | 262.00000 | 298.50000 | 355.00000 |  963.00000 |
 | refund_requested     | 4080.00000 |   0.10686 |   0.30898 |   0.00000 |   0.00000 |   0.00000 |   0.00000 |    1.00000 |
+
+## Cleaning decisions
+
+* Keep the first copy of each exact row so repeated exports cannot overweight a customer. Parse day-month-year with the explicit format %d-%m-%Y to prevent month/day swaps.
+* Fill the 165 missing ratings with the observed median of 4.1. It is robust to unusual low reviews and lies on the rating scale.
+* Fill the 189 missing ages with the median of 41 years. It represents a typical adult without assuming that missing ages mean zero. Both imputations reduce variation and may conceal subgroup differences.
+* The IQR fences are INR -31 and INR 705. Flag 410 rows strictly outside those bounds, including 8 in the injected range. Deletion would discard many ordinary premium baskets and bias the sample toward cheaper orders. Synthetic policy violations remain observations.
+* Final shape (4000, 22), 0 missing cells and 0 repeated IDs.
+
+## Feature contract
+
+Distance in km uses [0, 3], (3, 6], (6, 10] and (10, infinity) for short, medium, long and extended. Monday is day 0 and weekend means Saturday or Sunday. Signed delay retains early arrival.
+
+Membership maps Basic → 0, Silver → 1, Gold → 2. Alphabetical codes put Gold below Silver. This reverses the benefit progression and gives a linear model a misleading direction.
+
+The feature table is unscaled. A modelling pipeline learns means and scales from each training fold only, keeping validation and test distributions out of that fit. As a specified simplification, imputation, IQR statistics and unsupervised customer segmentation use all orders before splitting. A deployment study should fit those transforms inside training and use a later time period for evaluation.
