@@ -136,36 +136,3 @@ All four gaps exceed the illustrative five-point review tolerance. Eighteen Tier
 **Limitations.** The synthetic orders can violate handbook caps. Whole-dataset cleaning and segmentation and returning customers across splits can inflate generalisation estimates. The risk model was selected by training CV, but the specified cost threshold and ticket router were selected on their respective test sets. The small retrieval evaluation also informed its cutoff. The mock quotes the first chunk, so a correct quotation can still answer the wrong question. The agent has a 150-word history view, retains all session turns locally and loses them when the process exits. It has no authentication or production privacy controls. Use synthetic inputs only.
 
 **Oversight.** A human must review a high-risk order before any rejection, as required by P12. Route disputed eligibility, uncertain matches and conflicting evidence to care staff. The tools cannot reject claims, initiate transfers or issue credits.
-
-## Monitoring and retraining
-
-These are proposed operational triggers. Compare with an approved reference period and investigate data faults before retraining.
-
-| Weekly signal | Trigger | Response |
-|---|---|---|
-| Mature refund-request rate | More than 2 percentage points away from 10.675% for two weeks | Retrain the risk model on recent labelled deliveries and re-estimate costs on validation data |
-| Delay distribution | Median delay shifts by more than 5 minutes for two weeks | Check ETA instrumentation, then retrain risk features and the estimator if the shift is genuine |
-| Ticket category mix | Any category moves by over 8 percentage points from the reference for two weeks | Label a recent sample and retrain both ticket routes |
-| City-tier recall | Gap exceeds 5 percentage points with at least 100 positives per tier | Audit errors and evaluate reweighting before approving a new model |
-| Handbook changes | Any policy text or threshold changes | Rebuild the index, reconcile P01 with the tool and rerun retrieval and boundary tests |
-
-Keep the previous model available until a later untouched hold-out and human review confirm the new version.
-
-## Versioning
-
-The single `main` branch tracks code, requirements, tests, the static prompt, synthetic raw and processed data, small trained models and text reports together. The public encoder is downloaded once at the specified revision. Load serialized files only from a trusted checkout.
-
-In a larger project, Git would track source, schemas, configuration, reports and DVC manifests. DVC would track immutable datasets, embeddings, mapping tables and model binaries by content. A different set of rows, ordering or imputation statistics changes the split and fitted parameters even with the same code and seed. Record the data digest, encoder revision, environment, threshold and validation results for every release.
-
-## Responsible AI checklist
-
-| Item | Status | Evidence or outstanding work |
-|---|---|---|
-| Data representativeness | not met | Generated templates and city weights have no external validation on live traffic |
-| Missing data and outliers handled | met | `docs/data_audit.md` documents imputation, fences and retained records |
-| Bias evaluated on all groups | not met | `docs/modelling_report.md` covers city tier only, with limited Tier-2 support |
-| Stability under cross-validation | met | Five training folds and their dispersion are in `docs/modelling_report.md` |
-| Explainability | met | Forest permutation and impurity results in `docs/modelling_report.md` and policy citations in `docs/rag_report.md`. Forest rankings do not explain individual XGBoost decisions |
-| Privacy | met | Synthetic-only data, local inference and isolated sessions for this demo. Production retention and access controls are absent |
-| Human oversight for high-risk decisions | met | Model card and P12 require human review. The agent only flags cases and has no rejection action |
-| Continuous monitoring | not met | Thresholds and proposed responses are specified above. No live telemetry or automated retraining is running |
